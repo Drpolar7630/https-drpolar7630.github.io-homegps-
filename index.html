@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>即時位置回報器</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; max-width: 480px; margin: auto; line-height: 1.6; }
+    input, button { width: 100%; padding: 12px; margin: 8px 0; font-size: 16px; box-sizing: border-box; }
+    button { background-color: #007bff; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    button.stop { background-color: #dc3545; }
+    button:disabled { background-color: #ccc; }
+    .status { background: #f4f4f4; padding: 12px; border-radius: 6px; margin-top: 15px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h2>📍 即時位置回報</h2>
+  <label for="userName">請輸入你的名稱或代號：</label>
+  <input type="text" id="userName" placeholder="例如：王小明" required>
+  
+  <label for="interval">回報間隔（秒）：</label>
+  <input type="number" id="interval" value="30" min="5">
+
+  <button id="startBtn" onclick="startTracking()">開始回報位置</button>
+  <button id="stopBtn" class="stop" onclick="stopTracking()" disabled>停止回報</button>
+
+  <div class="status" id="statusBox">狀態：尚未啟動</div>
+
+  <script>
+    // 請將下方引號內的網址替換為你的 Google Apps Script 網頁應用程式網址
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbx11n2mg9mADNMWHJhKgyUngyhWedqKERKQyrX-HAihjvayayRDHRjXvDfrb2P4T95R/exec";
+    
+    let watchId = null;
+    let lastSentTime = 0;
+
+    function startTracking() {
+      const name = document.getElementById("userName").value.trim();
+      if (!name) {
+        alert("請先輸入名稱！");
+        return;
+      }
+      if (!navigator.geolocation) {
+        alert("你的瀏覽器不支援 GPS 定位功能。");
+        return;
+      }
+
+      document.getElementById("startBtn").disabled = true;
+      document.getElementById("stopBtn").disabled = false;
+      document.getElementById("userName").disabled = true;
+      updateStatus("正在請求 GPS 定位權限...");
+
+      const intervalMs = (parseInt(document.getElementById("interval").value) || 30) * 1000;
+
+      // 持續監聽位置變化
+      watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          const now = Date.now();
+          const lat = position.coords.latitude;
+          const lng = position.coords.longitude;
+          const accuracy = Math.round(position.coords.accuracy);
+
+          // 依照設定的間隔時間發送資料，避免過於頻繁寫入
+          if (now - lastSentTime >= intervalMs) {
+            lastSentTime = now;
+            sendLocation(name, lat, lng, accuracy);
+          } else {
+            updateStatus(`定位中（等待下次傳送）<br>緯度: ${lat}<br>經度: ${lng}<br>誤差: 約 ${accuracy} 公尺`);
+          }
+        },
+        (error) => {
+          updateStatus(`定位失敗：${error.message}（請確認手機已開啟定位與瀏覽器權限）`);
+        },
+        {
+          enableHighAccuracy: true, // 啟用高精準度 GPS
+          maximumAge: 0,
+          timeout: 15000
+        }
+      );
+    }
+
+    function stopTracking() {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      document.getElementById("startBtn").disabled = false;
+      document.getElementById("stopBtn").disabled = true;
+      document.getElementById("userName").disabled = false;
+      updateStatus("狀態：已停止回報");
+    }
+
+    function sendLocation(name, lat, lng, accuracy) {
+      updateStatus("正在傳送位置至試算表...");
+      fetch(GAS_URL, {
+        method: "POST",
+        mode: "no-cors", // 避免瀏覽器 CORS 跨域阻擋
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, lat, lng, accuracy })
+      })
+      .then(() => {
+        const timeStr = new Date().toLocaleTimeString();
+        updateStatus(`✅ 最後傳送成功 (${timeStr})<br>緯度: ${lat}<br>經度: ${lng}<br>誤差: 約 ${accuracy} 公尺`);
+      })
+      .catch((err) => {
+        updateStatus(`❌ 傳送失敗：${err}`);
+      });
+    }
+
+    function updateStatus(html) {
+      document.getElementById("statusBox").innerHTML = html;
+    }
+  </script>
+</body>
+</html>
