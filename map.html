@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>團隊即時位置地圖看板</title>
+  <!-- 引入 Leaflet 地圖套件樣式 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
+    #map { width: 100%; height: 100vh; }
+    .info-panel {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 12px 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+      max-width: 260px;
+      font-size: 14px;
+    }
+    .info-panel h3 { margin: 0 0 8px 0; font-size: 16px; }
+    .user-item { margin: 6px 0; padding-bottom: 6px; border-bottom: 1px solid #eee; cursor: pointer; }
+    .user-item:hover { color: #007bff; }
+    .time-text { font-size: 12px; color: #666; }
+  </style>
+</head>
+<body>
+
+  <div class="info-panel">
+    <h3>📡 即時位置監控</h3>
+    <div id="status">載入資料中...</div>
+    <div id="userList"></div>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- 引入 Leaflet 地圖套件程式 -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // 請替換為你的 Google Apps Script 網頁應用程式網址
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbx11n2mg9mADNMWHJhKgyUngyhWedqKERKQyrX-HAihjvayayRDHRjXvDfrb2P4T95R/exec";
+    const REFRESH_INTERVAL = 10000; // 每 10 秒自動更新一次
+
+    // 初始化地圖（預設中心點設在台北 101 附近）
+    const map = L.map('map').setView([25.0339, 121.5644], 13);
+
+    // 載入 OpenStreetMap 圖層
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    let markers = {}; // 儲存每個使用者的地圖標記
+    let isFirstLoad = true;
+
+    async function fetchLocations() {
+      try {
+        const response = await fetch(GAS_URL);
+        const users = await response.json();
+
+        if (!Array.isArray(users) || users.length === 0) {
+          document.getElementById('status').innerText = "目前尚無任何位置紀錄";
+          return;
+        }
+
+        document.getElementById('status').innerText = `共 ${users.length} 人在線（每10秒更新）`;
+        const userListDiv = document.getElementById('userList');
+        userListDiv.innerHTML = "";
+
+        const bounds = [];
+
+        users.forEach(user => {
+          const { name, lat, lng, time, accuracy } = user;
+          bounds.push([lat, lng]);
+
+          const popupContent = `
+            <b>👤 ${name}</b><br>
+            更新時間：${time}<br>
+            定位誤差：約 ${accuracy} 公尺<br>
+            <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">在 Google 地圖開啟</a>
+          `;
+
+          // 如果地圖上已經有這個人的標記，直接移動位置；沒有的話就新增一個
+          if (markers[name]) {
+            markers[name].setLatLng([lat, lng]);
+            markers[name].setPopupContent(popupContent);
+          } else {
+            markers[name] = L.marker([lat, lng])
+              .addTo(map)
+              .bindPopup(popupContent);
+          }
+
+          // 更新右上角人員名單（點擊可將地圖視角飛到該人員位置）
+          const item = document.createElement('div');
+          item.className = 'user-item';
+          item.innerHTML = `<strong>${name}</strong><br><span class="time-text">${time}</span>`;
+          item.onclick = () => {
+            map.flyTo([lat, lng], 16);
+            markers[name].openPopup();
+          };
+          userListDiv.appendChild(item);
+        });
+
+        // 第一次載入時，自動縮放地圖視野以包含所有人員
+        if (isFirstLoad && bounds.length > 0) {
+          map.fitBounds(bounds, { padding: [50, 50] });
+          isFirstLoad = false;
+        }
+
+      } catch (error) {
+        document.getElementById('status').innerText = "讀取失敗，請檢查網址或部署設定";
+        console.error(error);
+      }
+    }
+
+    // 網頁開啟時立刻執行一次，之後每 10 秒自動更新
+    fetchLocations();
+    setInterval(fetchLocations, REFRESH_INTERVAL);
+  </script>
+</body>
+</html>
